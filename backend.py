@@ -1,12 +1,14 @@
 import re
+import sqlite3
 from pathlib import Path
 
-from ai import ask_ai
+from ai import AIResponse, AIServiceError, ask_ai
 from db import (
     DATABASE_PATH,
     create_or_update_session,
     initialize_database,
     load_recent_messages,
+    save_analysis as save_analysis_record,
     save_messages,
 )
 
@@ -16,6 +18,37 @@ MAX_QUESTION_LENGTH = 1000
 CHUNK_SIZE = 700
 CHUNK_OVERLAP = 80
 MAX_RETRIEVED_CHUNKS = 3
+MAX_ANALYSIS_FIELD_LENGTHS = {
+    "session_id": 128,
+    "code": MAX_CODE_LENGTH,
+    "summary": 1000,
+    "explanation": 12000,
+    "time_complexity": 2000,
+    "space_complexity": 2000,
+    "suggestions": 4000,
+}
+SAVE_ANALYSIS_FIELDS = (
+    "session_id",
+    "code",
+    "summary",
+    "explanation",
+    "time_complexity",
+    "space_complexity",
+    "suggestions",
+)
+SAVE_REQUEST_PATTERNS = (
+    r"^\s*(?:please\s+)?(?:save|store|bookmark)\b.*\b"
+    r"(?:analysis|explanation|answer|result|summary)\b",
+    r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?"
+    r"(?:save|store|bookmark)\b.*\b"
+    r"(?:analysis|explanation|answer|result|summary)\b",
+    r"\b(?:i want|i would like|i'd like)\s+(?:you\s+to\s+|to\s+)?"
+    r"(?:save|store|bookmark)\b.*\b"
+    r"(?:analysis|explanation|answer|result|summary)\b",
+    r"^\s*(?:please\s+)?(?:save|store|bookmark)\s+(?:it|this|that)\s*[.!?]*$",
+    r"^\s*(?:can|could|would)\s+you\s+(?:please\s+)?"
+    r"(?:save|store|bookmark)\s+(?:it|this|that)\s*[.!?]*$",
+)
 KNOWLEDGE_DIRECTORY = Path(__file__).with_name("docs") / "knowledge"
 KNOWLEDGE_FILES = (
     ("Python Basics", "python_basics.md"),
@@ -122,7 +155,75 @@ def retrieve_learning_notes(query: str) -> list[dict[str, str]]:
     ]
 
 
-def analyze_code(code: str, question: str = "") -> dict[str, str]:
+def _user_requested_save(question: str) -> bool:
+    """Return true for a direct request to save the current analysis."""
+    return any(
+        re.search(pattern, question, re.IGNORECASE | re.DOTALL)
+        for pattern in SAVE_REQUEST_PATTERNS
+    )
+
+
+def _failed_save_result() -> dict[str, object]:
+    return {
+        "success": False,
+        "analysis_id": None,
+        "message": "The analysis could not be saved.",
+    }
+
+
+def save_code_analysis(
+    arguments: object,
+    current_session_id: str,
+    current_code: str,
+    database_path: str | Path = DATABASE_PATH,
+) -> dict[str, object]:
+    """Validate a tool request and save it without trusting its session or code."""
+    if not isinstance(arguments, dict) or set(arguments) != set(SAVE_ANALYSIS_FIELDS):
+        return _failed_save_result()
+
+    values: dict[str, str] = {}
+    for field in SAVE_ANALYSIS_FIELDS:
+        value = arguments.get(field)
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or len(value) > MAX_ANALYSIS_FIELD_LENGTHS[field]
+        ):
+            return _failed_save_result()
+        values[field] = value
+
+    if (
+        values["session_id"] != current_session_id
+        or values["code"] != current_code
+    ):
+        return _failed_save_result()
+
+    try:
+        analysis_id = save_analysis_record(
+            current_session_id,
+            current_code,
+            values["summary"].strip(),
+            values["explanation"].strip(),
+            values["time_complexity"].strip(),
+            values["space_complexity"].strip(),
+            values["suggestions"].strip(),
+            database_path,
+        )
+    except sqlite3.Error:
+        return _failed_save_result()
+
+    return {
+        "success": True,
+        "analysis_id": analysis_id,
+        "message": "Analysis saved.",
+    }
+
+
+def analyze_code(
+    code: str,
+    question: str = "",
+    session_id: str | None = None,
+) -> dict[str, str]:
     """Validate analysis input and return an AI-generated answer."""
     if not isinstance(code, str):
         raise AnalysisInputError("Code must be text.")
@@ -139,11 +240,48 @@ def analyze_code(code: str, question: str = "") -> dict[str, str]:
             f"Question must be {MAX_QUESTION_LENGTH} characters or fewer."
         )
 
+    save_handler = None
+    if _user_requested_save(question):
+        if not session_id:
+            raise AnalysisInputError(
+                "A current session is required to save an analysis."
+            )
+
+        def handle_save(arguments: dict[str, object]) -> dict[str, object]:
+            return save_code_analysis(arguments, session_id, code)
+
+        save_handler = handle_save
+
     code_summary = " ".join(dict.fromkeys(_tokenize(code)[:40]))
     retrieval_query = f"{question.strip()}\n{code_summary}"
     references = retrieve_learning_notes(retrieval_query)
-    answer = ask_ai(code, question.strip(), references)
-    return {"answer": answer}
+    ai_response: AIResponse = ask_ai(
+        code,
+        question.strip(),
+        references,
+        save_analysis_handler=save_handler,
+        session_id=session_id if save_handler is not None else None,
+    )
+
+    result = {"answer": ai_response.answer}
+    if ai_response.save_result is not None:
+        if ai_response.save_result.get("success") is True:
+            analysis_id = ai_response.save_result.get("analysis_id")
+            if (
+                not isinstance(analysis_id, int)
+                or isinstance(analysis_id, bool)
+                or analysis_id < 1
+            ):
+                raise AIServiceError("The save tool did not return a valid record ID.")
+            result["analysis_id"] = str(analysis_id)
+        else:
+            save_message = ai_response.save_result.get("message")
+            result["save_error"] = (
+                save_message
+                if isinstance(save_message, str)
+                else "The analysis could not be saved."
+            )
+    return result
 
 
 def load_chat_history(

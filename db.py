@@ -129,3 +129,48 @@ def load_recent_messages(
         {"role": role, "content": content}
         for role, content in reversed(rows)
     ]
+
+
+def save_analysis(
+    session_id: str,
+    code: str,
+    summary: str,
+    explanation: str,
+    time_complexity: str,
+    space_complexity: str,
+    suggestions: str,
+    database_path: str | Path = DATABASE_PATH,
+) -> int:
+    """Insert a completed analysis and return its committed record ID."""
+    timestamp = datetime.now(timezone.utc).isoformat()
+    with closing(get_connection(database_path)) as connection:
+        cursor = connection.execute(
+            """
+            INSERT INTO analyses (
+                session_id,
+                code,
+                summary,
+                explanation,
+                time_complexity,
+                space_complexity,
+                suggestions,
+                created_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_id,
+                code,
+                summary,
+                explanation,
+                time_complexity,
+                space_complexity,
+                suggestions,
+                timestamp,
+            ),
+        )
+        analysis_id = cursor.lastrowid
+        if analysis_id is None:
+            raise sqlite3.DatabaseError("SQLite did not return an analysis ID.")
+        connection.commit()
+    return analysis_id

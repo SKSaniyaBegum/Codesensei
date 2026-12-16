@@ -66,19 +66,26 @@ st.subheader("Analysis")
 
 if submitted:
     try:
-        result = analyze_code(code, question)
+        result = analyze_code(code, question, session_id)
     except AnalysisInputError as error:
         st.error(str(error))
     except (AIConfigurationError, AIServiceError) as error:
         st.error(str(error))
     else:
-        st.markdown(result["answer"])
-        user_message = f"Code:\n{code}"
-        if question.strip():
-            user_message += f"\n\nQuestion:\n{question.strip()}"
-        try:
-            save_chat_turn(session_id, user_message, result["answer"])
-        except sqlite3.Error:
-            st.error(
-                "The analysis was generated, but it could not be saved to chat history."
-            )
+        if result["answer"]:
+            st.markdown(result["answer"])
+
+            user_message = f"Code:\n{code}"
+            if question.strip():
+                user_message += f"\n\nQuestion:\n{question.strip()}"
+            try:
+                save_chat_turn(session_id, user_message, result["answer"])
+            except sqlite3.Error:
+                st.error(
+                    "The analysis was generated, but it could not be saved to chat history."
+                )
+
+        if "analysis_id" in result:
+            st.success(f"Analysis saved. ID: {result['analysis_id']}")
+        elif "save_error" in result:
+            st.error(result["save_error"])
