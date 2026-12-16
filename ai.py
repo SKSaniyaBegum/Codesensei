@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+from typing import TypedDict
 
 from openai import APIError, OpenAI
 
@@ -116,10 +117,19 @@ class AIServiceError(RuntimeError):
     """Raised when Gemini cannot return a usable reply."""
 
 
+class StructuredAnalysis(TypedDict):
+    summary: str
+    explanation: str
+    time_complexity: str
+    space_complexity: str
+    suggestions: list[str]
+
+
 @dataclass(frozen=True)
 class AIResponse:
     answer: str
     save_result: dict[str, object] | None = None
+    structured_analysis: StructuredAnalysis | None = None
 
 
 SaveAnalysisHandler = Callable[[dict[str, object]], dict[str, object]]
@@ -182,12 +192,67 @@ def _format_tool_analysis(arguments: dict[str, object]) -> str:
     return "\n\n".join(formatted)
 
 
+def _parse_structured_analysis(content: str) -> StructuredAnalysis:
+    """Validate the JSON fields required by the analysis API."""
+    try:
+        analysis = json.loads(content)
+    except json.JSONDecodeError as error:
+        raise AIServiceError("Gemini returned an invalid structured analysis.") from error
+
+    required_fields = {
+        "summary",
+        "explanation",
+        "time_complexity",
+        "space_complexity",
+        "suggestions",
+    }
+    if not isinstance(analysis, dict) or set(analysis) != required_fields:
+        raise AIServiceError("Gemini returned an incomplete structured analysis.")
+
+    for field in required_fields - {"suggestions"}:
+        value = analysis[field]
+        if not isinstance(value, str) or not value.strip():
+            raise AIServiceError("Gemini returned an invalid structured analysis.")
+
+    suggestions = analysis["suggestions"]
+    if not isinstance(suggestions, list) or any(
+        not isinstance(item, str) or not item.strip() for item in suggestions
+    ):
+        raise AIServiceError("Gemini returned invalid analysis suggestions.")
+
+    return {
+        "summary": analysis["summary"],
+        "explanation": analysis["explanation"],
+        "time_complexity": analysis["time_complexity"],
+        "space_complexity": analysis["space_complexity"],
+        "suggestions": suggestions,
+    }
+
+
+def _format_structured_analysis(analysis: StructuredAnalysis) -> str:
+    """Keep the structured result readable if it is displayed as prose."""
+    suggestions = "\n".join(
+        f"- {suggestion}" for suggestion in analysis["suggestions"]
+    )
+    if not suggestions:
+        suggestions = "- No specific improvements suggested."
+
+    return (
+        f"**Program purpose**\n{analysis['summary']}\n\n"
+        f"**Explanation**\n{analysis['explanation']}\n\n"
+        f"**Time complexity**\n{analysis['time_complexity']}\n\n"
+        f"**Auxiliary space**\n{analysis['space_complexity']}\n\n"
+        f"**Suggestions**\n{suggestions}"
+    )
+
+
 def ask_ai(
     code: str,
     question: str = "",
     references: list[dict[str, str]] | None = None,
     save_analysis_handler: SaveAnalysisHandler | None = None,
     session_id: str | None = None,
+    structured_output: bool = False,
 ) -> AIResponse:
     """Ask Gemini to explain the submitted code."""
     if save_analysis_handler is not None and not session_id:
@@ -225,6 +290,14 @@ def ask_ai(
         f"{code}\n"
         "</submitted_code>"
     )
+    if structured_output:
+        user_message = (
+            "Return a JSON object with exactly these keys: summary, explanation, "
+            "time_complexity, space_complexity, and suggestions. The first four "
+            "values must be non-empty strings. Suggestions must be an array of "
+            "strings.\n\n"
+            f"{user_message}"
+        )
     if save_analysis_handler is not None:
         user_message += (
             f"\n\nCurrent session ID for save_code_analysis: {session_id}\n"
@@ -238,11 +311,19 @@ def ask_ai(
             {"role": "user", "content": user_message},
         ]
         if save_analysis_handler is None:
-            response = client.chat.completions.create(
-                model=model,
-                messages=messages,
-                max_tokens=1200,
-            )
+            if structured_output:
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    max_tokens=1200,
+                    response_format={"type": "json_object"},
+                )
+            else:
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=messages,
+                    max_tokens=1200,
+                )
         else:
             response = client.chat.completions.create(
                 model=model,
@@ -352,6 +433,13 @@ def ask_ai(
 
     if not message.content:
         raise AIServiceError("Gemini returned an empty reply.")
+
+    if structured_output:
+        analysis = _parse_structured_analysis(message.content)
+        return AIResponse(
+            _format_structured_analysis(analysis),
+            structured_analysis=analysis,
+        )
 
     return AIResponse(message.content.strip())
 

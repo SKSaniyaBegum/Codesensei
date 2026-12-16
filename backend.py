@@ -1,6 +1,7 @@
 import re
 import sqlite3
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 from ai import AIResponse, AIServiceError, ask_ai
 from db import (
@@ -66,6 +67,18 @@ STOP_WORDS = {
 
 class AnalysisInputError(ValueError):
     """Raised when code analysis input is invalid."""
+
+
+class AnalysisResult(TypedDict):
+    answer: str
+    analysis_id: NotRequired[str]
+    save_error: NotRequired[str]
+    summary: NotRequired[str]
+    explanation: NotRequired[str]
+    time_complexity: NotRequired[str]
+    space_complexity: NotRequired[str]
+    suggestions: NotRequired[list[str]]
+    references: NotRequired[list[str]]
 
 
 def _tokenize(text: str) -> list[str]:
@@ -223,7 +236,10 @@ def analyze_code(
     code: str,
     question: str = "",
     session_id: str | None = None,
-) -> dict[str, str]:
+    *,
+    structured_output: bool = False,
+    allow_save_tool: bool = True,
+) -> AnalysisResult:
     """Validate analysis input and return an AI-generated answer."""
     if not isinstance(code, str):
         raise AnalysisInputError("Code must be text.")
@@ -241,7 +257,7 @@ def analyze_code(
         )
 
     save_handler = None
-    if _user_requested_save(question):
+    if allow_save_tool and _user_requested_save(question):
         if not session_id:
             raise AnalysisInputError(
                 "A current session is required to save an analysis."
@@ -261,9 +277,23 @@ def analyze_code(
         references,
         save_analysis_handler=save_handler,
         session_id=session_id if save_handler is not None else None,
+        structured_output=structured_output,
     )
 
-    result = {"answer": ai_response.answer}
+    result: AnalysisResult = {"answer": ai_response.answer}
+    if structured_output:
+        analysis = ai_response.structured_analysis
+        if analysis is None:
+            raise AIServiceError("Gemini did not return a structured analysis.")
+        result["summary"] = analysis["summary"]
+        result["explanation"] = analysis["explanation"]
+        result["time_complexity"] = analysis["time_complexity"]
+        result["space_complexity"] = analysis["space_complexity"]
+        result["suggestions"] = analysis["suggestions"]
+        result["references"] = list(
+            dict.fromkeys(reference["filename"] for reference in references)
+        )
+
     if ai_response.save_result is not None:
         if ai_response.save_result.get("success") is True:
             analysis_id = ai_response.save_result.get("analysis_id")
