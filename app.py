@@ -1,7 +1,28 @@
+import sqlite3
+from uuid import UUID, uuid4
+
 import streamlit as st
 
 from ai import AIConfigurationError, AIServiceError
-from backend import AnalysisInputError, analyze_code
+from backend import (
+    AnalysisInputError,
+    analyze_code,
+    load_chat_history,
+    save_chat_turn,
+)
+
+
+def get_current_session_id() -> str:
+    """Read the session ID from the URL or create a new one."""
+    url_session_id = st.query_params.get("session_id", "")
+    try:
+        session_id = str(UUID(url_session_id))
+    except (TypeError, ValueError):
+        session_id = str(uuid4())
+
+    if url_session_id != session_id:
+        st.query_params["session_id"] = session_id
+    return session_id
 
 
 st.set_page_config(page_title="CodeSensei")
@@ -15,6 +36,19 @@ st.caption(
     "Code in any programming language is accepted. Explanations for languages "
     "other than Python are best-effort. Do not paste passwords, API keys, or private code."
 )
+
+session_id = get_current_session_id()
+try:
+    chat_history = load_chat_history(session_id)
+except sqlite3.Error:
+    st.error("Chat history could not be loaded from the local database.")
+    st.stop()
+
+if chat_history:
+    st.subheader("Recent conversation")
+    for message in chat_history:
+        with st.chat_message(message["role"]):
+            st.text(message["content"])
 
 with st.form("analyzer_form"):
     code = st.text_area(
@@ -39,3 +73,12 @@ if submitted:
         st.error(str(error))
     else:
         st.markdown(result["answer"])
+        user_message = f"Code:\n{code}"
+        if question.strip():
+            user_message += f"\n\nQuestion:\n{question.strip()}"
+        try:
+            save_chat_turn(session_id, user_message, result["answer"])
+        except sqlite3.Error:
+            st.error(
+                "The analysis was generated, but it could not be saved to chat history."
+            )
