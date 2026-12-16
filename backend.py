@@ -1,3 +1,4 @@
+import logging
 import re
 import sqlite3
 from pathlib import Path
@@ -28,6 +29,7 @@ MAX_ANALYSIS_FIELD_LENGTHS = {
     "space_complexity": 2000,
     "suggestions": 4000,
 }
+logger = logging.getLogger(__name__)
 SAVE_ANALYSIS_FIELDS = (
     "session_id",
     "code",
@@ -222,7 +224,8 @@ def save_code_analysis(
             values["suggestions"].strip(),
             database_path,
         )
-    except sqlite3.Error:
+    except sqlite3.Error as error:
+        logger.error("Analysis save failed (%s).", type(error).__name__)
         return _failed_save_result()
 
     return {

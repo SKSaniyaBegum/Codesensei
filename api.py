@@ -1,3 +1,6 @@
+import logging
+import sqlite3
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -5,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ai import AIConfigurationError, AIServiceError
 from backend import MAX_CODE_LENGTH, MAX_QUESTION_LENGTH, AnalysisInputError, analyze_code
+
+
+logger = logging.getLogger(__name__)
 
 
 class HealthResponse(BaseModel):
@@ -38,6 +44,24 @@ class AnalyzeResponse(BaseModel):
 
 
 app = FastAPI(title="CodeSensei API")
+
+
+@app.middleware("http")
+async def handle_unexpected_errors(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except sqlite3.Error as error:
+        logger.error("API storage failure (%s).", type(error).__name__)
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Storage is temporarily unavailable."},
+        )
+    except Exception as error:
+        logger.error("API request failed (%s).", type(error).__name__)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "The request could not be completed."},
+        )
 
 
 @app.exception_handler(RequestValidationError)

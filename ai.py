@@ -5,7 +5,15 @@ import os
 from pathlib import Path
 from typing import TypedDict
 
-from openai import APIError, OpenAI
+from openai import (
+    APIError,
+    APITimeoutError,
+    AuthenticationError,
+    NotFoundError,
+    OpenAI,
+    PermissionDeniedError,
+    RateLimitError,
+)
 
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
@@ -261,9 +269,9 @@ def ask_ai(
     local_settings = _read_local_settings()
     api_key = os.getenv("GEMINI_API_KEY") or local_settings.get("GEMINI_API_KEY")
 
-    if not api_key or api_key == "replace_with_your_key":
+    if not api_key or api_key.strip() in {"", "replace_with_your_key"}:
         raise AIConfigurationError(
-            "Gemini API key is missing. Set GEMINI_API_KEY in .env or the environment."
+            "AI service is not configured. Ask the project team to check the deployment secret."
         )
 
     model = (
@@ -365,9 +373,25 @@ def ask_ai(
                 ],
                 tool_choice="auto",
             )
+    except (AuthenticationError, PermissionDeniedError) as error:
+        raise AIConfigurationError(
+            "AI service is not configured. Ask the project team to check the deployment secret."
+        ) from error
+    except NotFoundError as error:
+        raise AIConfigurationError(
+            "AI service configuration is invalid. Ask the project team to check the model setting."
+        ) from error
+    except RateLimitError as error:
+        raise AIServiceError(
+            "AI service is busy right now. Please try again shortly."
+        ) from error
+    except APITimeoutError as error:
+        raise AIServiceError(
+            "The AI service took too long to respond. Please try again."
+        ) from error
     except APIError as error:
         raise AIServiceError(
-            "Gemini request failed. Check the API key, model name, and network connection."
+            "AI service is temporarily unavailable. Please try again shortly."
         ) from error
 
     if not response.choices:
