@@ -1,0 +1,15 @@
+# Local environment and secrets
+.env
+.venv/
+venv/
+.streamlit/secrets.toml
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+
+# Local databases and test artifacts
+*.db
+*.sqlite
+*.sqlite3
+.pytest_cache/
