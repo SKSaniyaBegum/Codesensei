@@ -164,6 +164,21 @@ def _read_local_settings() -> dict[str, str]:
     return settings
 
 
+def _read_streamlit_settings() -> dict[str, str]:
+    """Read the approved AI settings from Streamlit deployment secrets."""
+    import streamlit as st
+    from streamlit.errors import StreamlitSecretNotFoundError
+
+    try:
+        return {
+            name: str(st.secrets[name])
+            for name in ("GEMINI_API_KEY", "GEMINI_MODEL")
+            if name in st.secrets
+        }
+    except StreamlitSecretNotFoundError:
+        return {}
+
+
 def _format_references(references: list[dict[str, str]] | None) -> str:
     """Format retrieved notes as clearly labeled reference context."""
     if not references:
@@ -267,7 +282,12 @@ def ask_ai(
         raise AIServiceError("A current session is required to save an analysis.")
 
     local_settings = _read_local_settings()
-    api_key = os.getenv("GEMINI_API_KEY") or local_settings.get("GEMINI_API_KEY")
+    streamlit_settings = _read_streamlit_settings()
+    api_key = (
+        os.getenv("GEMINI_API_KEY")
+        or local_settings.get("GEMINI_API_KEY")
+        or streamlit_settings.get("GEMINI_API_KEY")
+    )
 
     if not api_key or api_key.strip() in {"", "replace_with_your_key"}:
         raise AIConfigurationError(
@@ -277,6 +297,7 @@ def ask_ai(
     model = (
         os.getenv("GEMINI_MODEL")
         or local_settings.get("GEMINI_MODEL")
+        or streamlit_settings.get("GEMINI_MODEL")
         or DEFAULT_MODEL
     )
     client = OpenAI(
