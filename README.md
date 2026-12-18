@@ -35,10 +35,10 @@ Edit `.env` and replace the placeholder value:
 
 ```text
 GEMINI_API_KEY=replace_with_your_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
-`GEMINI_API_KEY` is required. `GEMINI_MODEL` is optional and defaults to `gemini-2.5-flash`. The app checks process environment variables first, then `.env`, then Streamlit secrets. Never commit `.env` or paste a real key into source code, issues, screenshots, or chat.
+`GEMINI_API_KEY` is required. `GEMINI_MODEL` is optional and defaults to `gemini-3.5-flash-lite`. The app checks process environment variables first, then `.env`, then Streamlit secrets. Never commit `.env` or paste a real key into source code, issues, screenshots, or chat.
 
 ### macOS or Linux
 
@@ -116,7 +116,7 @@ The supported deployment target is the Streamlit app; the FastAPI service is for
 
    ```toml
    GEMINI_API_KEY = "your-gemini-api-key"
-   GEMINI_MODEL = "gemini-2.5-flash"
+   GEMINI_MODEL = "gemini-3.5-flash-lite"
    ```
 
 4. Deploy the app and verify that it opens, loads the sample, and completes an analysis. Do not commit the secrets file or include its contents in screenshots.

@@ -202,7 +202,7 @@ Test: Simulate an absent key, provider error, and database failure; each gives a
 
 Commit message: "fix: handle AI and storage failures safely"
 
-### Prompt 13 – Polish the main workflow (Day 5, owner: Frontend & Documentation)
+### Prompt 13 –Polish  the main workflow (Day 5, owner: Frontend & Documentation)
 
 Goal: Make the analyzer easier to demo by separating summary, explanation, complexity, suggestions, references, and history into readable sections; add the sample sorting program.
 
@@ -218,8 +218,7 @@ Test: The sample sorting code can be loaded and analysed; results are easy to sc
 
 Commit message: "feat: polish CodeSensei analysis screen"
 
-### Prompt 14 – Finish README and screenshots (Day 5, owner: Frontend & Documentation) [MVP]
-
+### Prompt 14 –Finish README and screenshots (Day 5, owner: Frontend & Documentation) [MVP]
 Goal: Complete the README with setup, environment configuration, run commands for Streamlit and FastAPI, feature overview, limitations, and deployment steps; add a small set of genuine screenshots if available.
 
 Files: `README.md`, `docs/screenshots/` only if real screenshots can be captured from the working app.

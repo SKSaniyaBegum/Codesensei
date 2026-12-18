@@ -17,7 +17,7 @@ from openai import (
 
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 ENV_FILE = Path(__file__).with_name(".env")
 
 SYSTEM_PROMPT = """You are CodeSensei, a patient programming teacher helping beginner and intermediate
